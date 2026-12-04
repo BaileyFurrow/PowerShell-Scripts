@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+    Launces web server on this device to remotely run Powershell cmdlets.
+.DESCRIPTION
+    Using the HTTPListener class, runs a mini web server that allows other devices to remotely run PowerShell
+    cmdlets on the host device. This is useful for running cmdlets that are tied to modules you do not want to
+    distribute.
+.NOTES
+    TODO
+    [ ] Authentication and ACL
+    [ ] Cross-origin protection
+    [ ] Dispose instances
+    [ ] Persistent runspace
+    [ ] Async cmdlet execution
+    [ ] Cmdlet cancel
+    [ ] Stream handling
+    [ ] Cmdlet history
+    [ ] Concurrent HTTP request handling
+    [ ] **Tab completion**
+    [ ] HTTP routing
+    [ ] Streaming cmdlet output
+    [ ] Script params
+    [ ] Interactive host
+#>
+
+
 Add-Type -AssemblyName System.Net.HttpListener
 
 $html = @"
@@ -83,10 +109,20 @@ $html = @"
 </html>
 "@
 
+$hostname = [System.Net.Dns]::GetHostName().ToLowerInvariant()
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:8080/")
+$listener.Prefixes.Add("http://${hostname}:8080/")
+foreach ($address in ([System.Net.Dns]::GetHostEntry($hostname).AddressList | Where-Object AddressFamily -EQ 'InterNetwork')) {
+    $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
+    $listener.Prefixes.Add("http://${fqdn}:8080/")
+}
 $listener.Start()
-Write-Host "Listening on http://localhost:8080/..."
+Write-Host "Listening on the following:"
+Write-Host $listener.Prefixes
+
+$runspace = [runspacefactory]::CreateRunspace()
+$runspace.Open()
 
 function Send-JsonResponse {
     param($response, $data, $status = 200)
@@ -98,8 +134,13 @@ function Send-JsonResponse {
 }
 
 try {
-    while ($true) {
-        $context = $listener.GetContext()
+    while ($listener.IsListening) {
+        $task = $listener.GetContextAsync()
+        while (-not $task.IsCompleted) {
+            Start-Sleep -Milliseconds 100
+        }
+
+        $context = $task.GetAwaiter().GetResult()
         $request = $context.Request
         $response = $context.Response
 
@@ -114,7 +155,7 @@ try {
             $command = $reader.ReadToEnd()
             $reader.Close()
             try {
-                $ps = [PowerShell]::Create()
+                $ps = [PowerShell]::Create($runspace)
                 $ps.AddScript($command) | Out-Null
                 $result = $ps.Invoke()
 
@@ -143,5 +184,7 @@ try {
     }
 }
 finally {
-    $listener.Stop()
+    $listener.Close()
+    $runspace.Close()
+    Write-Host 'Listener closed.'
 }
