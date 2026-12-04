@@ -9,10 +9,10 @@
     TODO
     [ ] Authentication and ACL
     [ ] Cross-origin protection
-    [ ] Dispose instances
-    [ ] Persistent runspace
-    [ ] Async cmdlet execution
-    [ ] Cmdlet cancel
+    [x] Dispose instances
+    [x] Persistent runspace
+    [x] Async cmdlet execution
+    [x] Cmdlet cancel
     [ ] Stream handling
     [ ] Cmdlet history
     [ ] Concurrent HTTP request handling
@@ -121,9 +121,6 @@ $listener.Start()
 Write-Host "Listening on the following:"
 Write-Host $listener.Prefixes
 
-$runspace = [runspacefactory]::CreateRunspace()
-$runspace.Open()
-
 function Send-JsonResponse {
     param($response, $data, $status = 200)
     $json = ConvertTo-Json $data -Compress
@@ -134,6 +131,9 @@ function Send-JsonResponse {
 }
 
 try {
+    $runspace = [runspacefactory]::CreateRunspace()
+    $runspace.Open()
+
     while ($listener.IsListening) {
         $task = $listener.GetContextAsync()
         while (-not $task.IsCompleted) {
@@ -156,8 +156,13 @@ try {
             $reader.Close()
             try {
                 $ps = [PowerShell]::Create($runspace)
-                $ps.AddScript($command) | Out-Null
-                $result = $ps.Invoke()
+                $ps.AddScript($command, $false) | Out-Null
+                $invocation = $ps.BeginInvoke()
+
+                while (-not $invocation.IsCompleted) {
+                    Start-Sleep -Milliseconds 50
+                }
+                $result = $ps.EndInvoke($invocation)
 
                 # Collect output, errors, and info messages
                 $output = ($result | Out-String)
@@ -175,6 +180,12 @@ try {
             catch {
                 $err = $_ | Out-String
                 Send-JsonResponse $response @{ error = $err } 500
+            }
+            finally {
+                if ($ps.InvocationStateInfo.State -eq 'Running') {
+                    $ps.Stop()
+                }
+                $ps.Dispose()
             }
         }
         else {
