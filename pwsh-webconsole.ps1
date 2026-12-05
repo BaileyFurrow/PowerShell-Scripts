@@ -13,7 +13,7 @@
     [x] Persistent runspace
     [x] Async cmdlet execution
     [x] Cmdlet cancel
-    [ ] Stream handling
+    [x] Stream handling
     [ ] Cmdlet history
     [ ] Concurrent HTTP request handling
     [ ] **Tab completion**
@@ -33,12 +33,84 @@ $html = @"
   <title>PowerShell Web Host</title>
   <meta charset="UTF-8">
   <style>
-    body { font-family: monospace; background: #222; color: #ddd; }
-    #cmd { width: 90%; font-family: monospace; font-size: 1em; background: #222; color: #fff; border: 1px solid #444; border-radius: 4px; padding: 0.5em;}
-    #run { font-size: 1em; background: #444; color: #fff; border: none; border-radius: 4px; padding: 0.5em 1em; margin-left: 0.5em;}
-    #output { white-space: pre-wrap; background: #111; color: #0f0; padding: 1em; border-radius: 6px; margin-top: 1em; min-height: 4em; }
-    #output.error { color: #fff; background: #330000; border: 1px solid #800; }
-    #container { max-width: 700px; margin: auto; margin-top: 3em; }
+    body {
+      font-family: monospace;
+      background: #222;
+      color: #ddd;
+    }
+    #cmd {
+      width: 90%;
+      font-family: monospace;
+      font-size: 1em;
+      background: #222;
+      color: #fff;
+      border: 1px solid #444;
+      border-radius: 4px;
+      padding: 0.5em;
+    }
+    #run {
+      font-size: 1em;
+      background: #444;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 0.5em 1em;
+      margin-left: 0.5em;
+    }
+    #output, #otherStreams > div {
+      white-space: pre-wrap;
+      background: #111;
+      color: #0f0;
+      padding: 1em;
+      border-radius: 6px;
+      margin-top: 1em;
+      min-height: 4em;
+    }
+    #otherStreams > div {
+      display: none;
+    }
+    .label {
+      font-family: Arial sans-serif;
+      border-bottom: 1px solid white;
+      font-size: 0.75rem;
+      margin-bottom: 1rem;
+      width: 25%;
+    }
+    #otherStreams .error {
+      color: #fff;
+      background: #300;
+      border: 1px solid #800;
+    }
+    #otherStreams .warning {
+      color: #fff;
+      background: #330;
+      border: 1px solid #880;
+    }
+    #otherStreams .verbose {
+      color: #fff;
+      background: #333;
+      border: 1px solid #888;
+    }
+    #otherStreams .debug {
+      color: #fff;
+      background: #030;
+      border: 1px solid #080;
+    }
+    #otherStreams .information {
+      color: #fff;
+      background: #003;
+      border: 1px solid #008;
+    }
+    #otherStreams .progress {
+      color: #fff;
+      background: #303;
+      border: 1px solid #808;
+    }
+    #container {
+      max-width: 700px;
+      margin: auto;
+      margin-top: 3em;
+    }
     .token.operator { color: #ffcb6b; }
     .token.keyword { color: #82aaff; }
     .token.string { color: #c3e88d; }
@@ -50,23 +122,40 @@ $html = @"
       font-family: inherit;
       font-size: 1em;
       line-height: inherit;
+      white-space: pre-wrap !important;
     }
   </style>
   <link href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet"/>
 </head>
+
 <body>
   <div id="container">
     <h2>PowerShell Web Host</h2>
-    <input id="cmd" type="text" autocomplete="off" autofocus placeholder="Enter PowerShell command">
+    <input id="cmd" type="text" spellcheck="false" autocomplete="off" autofocus placeholder="Enter PowerShell command">
     <button id="run">Run</button>
     <pre><code id="preview" class="language-powershell"></code></pre>
-    <div id="output"></div>
+    <div id="otherStreams">
+      <div class="error"><div class="label">Error</div><div class="content"></div></div>
+      <div class="warning"><div class="label">Warning</div><div class="content"></div></div>
+      <div class="verbose"><div class="label">Verbose</div><div class="content"></div></div>
+      <div class="debug"><div class="label">Debug</div><div class="content"></div></div>
+      <div class="information"><div class="label">Information</div><div class="content"></div></div>
+      <div class="progress"><div class="label">Progress</div><div class="content"></div></div>
+    </div>
+    <div id="output"><div class="label">Output</div><div class="content"></div></div>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-powershell.min.js"></script>
   <script>
     const cmdBox = document.getElementById('cmd');
     const outputBox = document.getElementById('output');
+    const otherStreamsBox = document.getElementById('otherStreams');
+    const errorBox = otherStreamsBox.querySelector('.error');
+    const warningBox = otherStreamsBox.querySelector('.warning');
+    const verboseBox = otherStreamsBox.querySelector('.verbose');
+    const debugBox = otherStreamsBox.querySelector('.debug');
+    const informationBox = otherStreamsBox.querySelector('.information');
+    const progressBox = otherStreamsBox.querySelector('.progress');
     const previewBox = document.getElementById('preview');
     const runBtn = document.getElementById('run');
 
@@ -78,8 +167,8 @@ $html = @"
     updatePreview();
 
     function runCmd() {
-      outputBox.className = "";
-      outputBox.textContent = "Running...";
+      otherStreamsBox.querySelectorAll(':scope > div').forEach(elem => { elem.style.display = 'none' });
+      outputBox.querySelector('.content').textContent = "Running...";
       fetch("/", {
         method: "POST",
         headers: { "Content-Type": "text/plain" },
@@ -87,17 +176,39 @@ $html = @"
       })
       .then(r => r.json())
       .then(obj => {
-        if (obj.error) {
-          outputBox.className = "error";
-          outputBox.textContent = obj.error;
+        if (obj.Error.length > 0) {
+          errorBox.querySelector('.content').textContent = obj.Error;
+          errorBox.style.display = 'block';
+        }
+        if (obj.Warning.length > 0) {
+          warningBox.querySelector('.content').textContent = obj.Warning;
+          warningBox.style.display = 'block';
+        }
+        if (obj.Verbose.length > 0) {
+          verboseBox.querySelector('.content').textContent = obj.Verbose;
+          verboseBox.style.display = 'block';
+        }
+        if (obj.Debug.length > 0) {
+          debugBox.querySelector('.content').textContent = obj.Debug;
+          debugBox.style.display = 'block';
+        }
+        if (obj.Information.length > 0) {
+          informationBox.querySelector('.content').textContent = obj.Information;
+          informationBox.style.display = 'block';
+        }
+        if (obj.Progress.length > 0) {
+          progressBox.querySelector('.content').textContent = obj.Progress;
+          progressBox.style.display = 'block';
+        }
+        if (obj.Output.length > 0) {
+          outputBox.querySelector('.content').textContent = obj.Output;
         } else {
-          outputBox.className = "";
-          outputBox.textContent = obj.output;
+          outputBox.querySelector('.content').textContent = '';
         }
       })
       .catch(e => {
-        outputBox.className = "error";
-        outputBox.textContent = "Error: " + e;
+        errorBox.querySelector('.content').textContent = "Error: " + e;
+        errorBox.style.display = 'block';
       });
     }
     runBtn.onclick = runCmd;
@@ -166,16 +277,24 @@ try {
 
                 # Collect output, errors, and info messages
                 $output = ($result | Out-String)
-                $errMsgs = ($ps.Streams.Error | ForEach-Object { $_.ToString() }) -join "`n"
-                if ($errMsgs) {
+                $data = @{
+                    Output      = $output
+                    Error       = @($ps.Streams.Error | ForEach-Object ToString)
+                    Warning     = @($ps.Streams.Warning | ForEach-Object Message)
+                    Verbose     = @($ps.Streams.Verbose | ForEach-Object Message)
+                    Debug       = @($ps.Streams.Debug | ForEach-Object Message)
+                    Information = @($ps.Streams.Information | ForEach-Object MessageData)
+                    Progress    = @($ps.Streams.Progress)
+                    State       = $ps.InvocationStateInfo.State.ToString()
+                }
+                if ($data.Error.Count -gt 0) {
                     Write-Host "Error in command: $command" -ForegroundColor Red
                     Write-Host $errMsgs -ForegroundColor Red
-                    Send-JsonResponse $response @{ error = $errMsgs }
                 }
-                else {
-                    Write-Host "Successfully ran command: $command" -ForegroundColor Green
-                    Send-JsonResponse $response @{ output = $output }
+                if ($data.Output.Length -gt 0) {
+                    Write-Host "Output from command $command" -ForegroundColor Green
                 }
+                Send-JsonResponse $response $data
             }
             catch {
                 $err = $_ | Out-String
