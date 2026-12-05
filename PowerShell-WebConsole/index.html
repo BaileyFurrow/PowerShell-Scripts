@@ -11,12 +11,10 @@
       }
       /* New editor CSS */
       #commandBar {
-        display: flex;
-        align-items: stretch;
+        align-items: flex-start;
       }
       #editor {
         position: relative;
-        flex: 1;
         min-width: 0;
         background: #222;
         border: 1px solid #444;
@@ -45,6 +43,16 @@
         color: transparent;
         caret-color: #fff;
         outline: none;
+        display: block;
+        resize: none;
+        overflow: hidden;
+      }
+      #editor #cmd,
+      #editor #highlight,
+      #highlight #preview {
+        white-space: pre-wrap !important;
+        overflow-wrap: break-word;
+        tab-size: 4;
       }
       #cmd::placeholder {
         color: #888;
@@ -151,11 +159,11 @@
       code[class*="language-"],
       pre[class*="language-"] {
         background: none !important;
-        color: inherit;
-        font-family: inherit;
-        font-size: 1em;
-        line-height: inherit;
-        white-space: pre-wrap !important;
+        /* color: inherit; */
+        /* font-family: inherit; */
+        /* font-size: 1em; */
+        /* line-height: inherit; */
+        /* white-space: pre-wrap !important; */
       }
     </style>
     <link
@@ -172,15 +180,15 @@
             id="highlight"
             aria-hidden="true"
           ><code id="preview" class="language-powershell"></code></pre>
-          <input
+          <textarea
             id="cmd"
-            type="text"
+            rows="1"
             spellcheck="false"
             autocomplete="off"
             autofocus
             aria-label="PowerShell command"
             placeholder="Enter PowerShell command."
-          />
+          ></textarea>
         </div>
         <button id="run">Run</button>
       </div>
@@ -229,16 +237,19 @@
       const progressBox = otherStreamsBox.querySelector(".progress");
       const previewBox = document.getElementById("preview");
       const runBtn = document.getElementById("run");
-
       const highlightBox = document.getElementById("highlight");
 
       function syncScroll() {
         highlightBox.scrollLeft = cmdBox.scrollLeft;
       }
-
+      function resizeEditor() {
+        cmdBox.style.height = "auto";
+        cmdBox.style.height = cmdBox.scrollHeight + "px";
+      }
       function updatePreview() {
-        previewBox.textContent = cmdBox.value;
+        previewBox.textContent = cmdBox.value + "\n";
         Prism.highlightElement(previewBox);
+        resizeEditor();
         syncScroll();
       }
       cmdBox.addEventListener("input", updatePreview);
@@ -246,6 +257,8 @@
       cmdBox.addEventListener("keyup", syncScroll);
       cmdBox.addEventListener("click", syncScroll);
       updatePreview();
+
+      window.addEventListener("resize", resizeEditor);
 
       function runCmd() {
         otherStreamsBox.querySelectorAll(":scope > div").forEach((elem) => {
@@ -297,8 +310,11 @@
           });
       }
       runBtn.onclick = runCmd;
-      cmdBox.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") runCmd();
+      cmdBox.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          runCmd();
+        }
       });
     </script>
   </body>
