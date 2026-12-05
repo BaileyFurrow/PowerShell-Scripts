@@ -38,6 +38,7 @@ $html = @"
       background: #222;
       color: #ddd;
     }
+    /*
     #cmd {
       width: 90%;
       font-family: monospace;
@@ -48,6 +49,65 @@ $html = @"
       border-radius: 4px;
       padding: 0.5em;
     }
+    */
+    /* New editor CSS */
+    #commandBar {
+      display: flex;
+      align-items: stretch;
+    }
+    #editor {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      background: #222;
+      border: 1px solid #444;
+      border-radius: 4px;
+    }
+    #editor:focus-within {
+      border-color: #888;
+    }
+    #editor #cmd, #editor #highlight {
+      box-sizing: border-box;
+      width: 100%;
+      margin: 0;
+      padding: 0.5em;
+      border: none;
+      font: 1em/1.5 monospace;
+      letter-spacing: normal;
+      white-space: pre !important;
+      text-shadow: none;
+      font-variant-ligatures: none;
+    }
+    #editor #cmd {
+      position: relative;
+      z-index: 1;
+      background: transparent;
+      color: transparent;
+      caret-color: #fff;
+      outline: none;
+    }
+    #cmd::placeholder {
+      color: #888;
+    }
+    #editor #highlight {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      color: #fff;
+    }
+    #highlight #preview {
+      font: inherit;
+      letter-spacing: inherit;
+      white-space: pre !important;
+      text-shadow: none;
+    }
+    #highlight .token {
+      font-weight: normal;
+      font-style: normal;
+      text-shadow: none;
+    }
+    /* /New editor CSS */
     #run {
       font-size: 1em;
       background: #444;
@@ -131,9 +191,18 @@ $html = @"
 <body>
   <div id="container">
     <h2>PowerShell Web Host</h2>
+    <!--
     <input id="cmd" type="text" spellcheck="false" autocomplete="off" autofocus placeholder="Enter PowerShell command">
     <button id="run">Run</button>
     <pre><code id="preview" class="language-powershell"></code></pre>
+    -->
+    <div id="commandBar">
+      <div id="editor">
+        <pre id="highlight" aria-hidden="true"><code id="preview" class="language-powershell"></code></pre>
+        <input id="cmd" type="text" spellcheck="false" autocomplete="off" autofocus aria-label="PowerShell command" placeholder="Enter PowerShell command.">
+      </div>
+      <button id="run">Run</button>
+    </div>
     <div id="otherStreams">
       <div class="error"><div class="label">Error</div><div class="content"></div></div>
       <div class="warning"><div class="label">Warning</div><div class="content"></div></div>
@@ -159,11 +228,21 @@ $html = @"
     const previewBox = document.getElementById('preview');
     const runBtn = document.getElementById('run');
 
+    const highlightBox = document.getElementById('highlight');
+
+    function syncScroll() {
+      highlightBox.scrollLeft = cmdBox.scrollLeft;
+    }
+
     function updatePreview() {
       previewBox.textContent = cmdBox.value;
       Prism.highlightElement(previewBox);
+      syncScroll();
     }
     cmdBox.addEventListener('input', updatePreview);
+    cmdBox.addEventListener('scroll', syncScroll);
+    cmdBox.addEventListener('keyup', syncScroll);
+    cmdBox.addEventListener('click', syncScroll);
     updatePreview();
 
     function runCmd() {
