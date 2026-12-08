@@ -4,6 +4,9 @@
     <title>PowerShell Web Host</title>
     <meta charset="UTF-8" />
     <style>
+      :root {
+        --prompt-color: #82aaff;
+      }
       body {
         font-family: monospace;
         background: #222;
@@ -11,10 +14,13 @@
       }
       /* New editor CSS */
       #commandBar {
+        display: flex;
         align-items: flex-start;
+        width: 100%;
       }
       #editor {
         position: relative;
+        flex: 1 1 0;
         min-width: 0;
         background: #222;
         border: 1px solid #444;
@@ -22,6 +28,11 @@
       }
       #editor:focus-within {
         border-color: #888;
+      }
+      #editor,
+      #editor:focus-within {
+        background: transparent;
+        border-color: transparent;
       }
       #editor #cmd,
       #editor #highlight {
@@ -76,6 +87,7 @@
         text-shadow: none;
       }
       /* /New editor CSS */
+      /* New terminal-based output */
       #run {
         font-size: 1em;
         background: #444;
@@ -85,60 +97,148 @@
         padding: 0.5em 1em;
         margin-left: 0.5em;
       }
-      #output,
-      #otherStreams > div {
-        white-space: pre-wrap;
+      #prompt,
+      #run {
+        flex-shrink: 0;
+      }
+      #terminal {
         background: #111;
-        color: #0f0;
-        padding: 1em;
+        border: 1px solid #444;
         border-radius: 6px;
+        padding: 1em;
+        height: 70vh;
+        overflow-y: auto;
+        overflow-anchor: none;
+      }
+      #output {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #terminal,
+      #output {
+        scrollbar-width: thin;
+        scrollbar-color: #444 #111;
+      }
+      #commandBar {
+        display: flex;
+        align-items: flex-start;
+      }
+      #prompt {
+        color: var(--prompt-color);
+        white-space: nowrap;
+        padding: 0.5em 0.5em 0.5em 0;
+      }
+      .command-entry {
+        margin-bottom: 1em;
+      }
+      .command-echo {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .command-echo .prompt {
+        color: var(--prompt-color);
+      }
+      .stream.output {
+        color: #ddd;
+      }
+      .stream.error {
+        color: #f87171;
+      }
+      .stream.error::before {
+        content: "Error: ";
+      }
+      .stream.warning {
+        color: #facc15;
+      }
+      .stream.warning::before {
+        content: "Warning: ";
+      }
+      .stream.verbose {
+        color: #60a5fa;
+      }
+      .stream.verbose::before {
+        content: "Verbose: ";
+      }
+      .stream.debug {
+        color: #c084fc;
+      }
+      .stream.debug::before {
+        content: "Debug: ";
+      }
+      .stream.information {
+        color: #67e8f9;
+      }
+      .stream.information::before {
+        content: "Information: ";
+      }
+      .stream.progress {
+        color: #86efac;
+      }
+      /* Settings */
+      #settings {
         margin-top: 1em;
-        min-height: 4em;
+        padding: 1em;
+        border: 1px solid #444;
+        border-radius: 6px;
+        background: #222;
       }
-      #otherStreams > div {
-        display: none;
+      #settings summary {
+        cursor: pointer;
+        user-select: none;
       }
-      .label {
-        font-family: Arial sans-serif;
-        border-bottom: 1px solid white;
-        font-size: 0.75rem;
-        margin-bottom: 1rem;
-        width: 25%;
+      #settings .setting {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        margin-top: 1em;
       }
-      #otherStreams .error {
-        color: #fff;
-        background: #300;
-        border: 1px solid #800;
+      #settings .setting label {
+        flex: 1;
       }
-      #otherStreams .warning {
-        color: #fff;
-        background: #330;
-        border: 1px solid #880;
-      }
-      #otherStreams .verbose {
-        color: #fff;
+      #settings input,
+      #settings select,
+      #settings button {
         background: #333;
-        border: 1px solid #888;
+        color: #ddd;
+        border: 1px solid #555;
+        border-radius: 4px;
+        padding: 0.4em;
+        font: inherit;
       }
-      #otherStreams .debug {
-        color: #fff;
-        background: #030;
-        border: 1px solid #080;
+      #settings input[type="number"] {
+        width: 6em;
       }
-      #otherStreams .information {
-        color: #fff;
-        background: #003;
-        border: 1px solid #008;
+      #settings input[type="checkbox"] {
+        accent-color: #82aaff;
       }
-      #otherStreams .progress {
-        color: #fff;
-        background: #303;
-        border: 1px solid #808;
+      #resetSettings {
+        display: block;
+        margin: 1em 0 0 auto;
+        cursor: pointer;
       }
       #container {
-        max-width: 700px;
+        max-width: 100%;
+        width: 700px;
+        box-sizing: border-box;
         margin: auto;
         margin-top: 3em;
+      }
+      #container.no-wrap #output,
+      #container.no-wrap .command-echo,
+      #container.no-wrap .command-echo code,
+      #container.no-wrap #editor #cmd,
+      #container.no-wrap #editor #highlight,
+      #container.no-wrap #highlight #preview {
+        white-space: pre !important;
+        overflow-wrap: normal;
+        word-break: normal;
+      }
+      #container.no-wrap #output {
+        overflow-x: auto;
+      }
+      #container.no-wrap #editor #cmd {
+        overflow-x: auto;
+        scrollbar-width: none;
       }
       .token.operator {
         color: #ffcb6b;
@@ -174,73 +274,67 @@
   <body>
     <div id="container">
       <h2>PowerShell Web Host</h2>
-      <div id="commandBar">
-        <div id="editor">
-          <pre
-            id="highlight"
-            aria-hidden="true"
-          ><code id="preview" class="language-powershell"></code></pre>
-          <textarea
-            id="cmd"
-            rows="1"
-            spellcheck="false"
-            autocomplete="off"
-            autofocus
-            aria-label="PowerShell command"
-            placeholder="Enter PowerShell command."
-          ></textarea>
-        </div>
-        <button id="run">Run</button>
-      </div>
-      <div id="otherStreams">
-        <div class="error">
-          <div class="label">Error</div>
-          <div class="content"></div>
-        </div>
-        <div class="warning">
-          <div class="label">Warning</div>
-          <div class="content"></div>
-        </div>
-        <div class="verbose">
-          <div class="label">Verbose</div>
-          <div class="content"></div>
-        </div>
-        <div class="debug">
-          <div class="label">Debug</div>
-          <div class="content"></div>
-        </div>
-        <div class="information">
-          <div class="label">Information</div>
-          <div class="content"></div>
-        </div>
-        <div class="progress">
-          <div class="label">Progress</div>
-          <div class="content"></div>
+      <div id="terminal">
+        <div id="output"></div>
+        <div id="commandBar">
+          <span id="prompt">PS&gt; </span>
+          <div id="editor">
+            <pre
+              id="highlight"
+              aria-hidden="true"
+            ><code id="preview" class="language-powershell"></code></pre>
+            <textarea
+              id="cmd"
+              rows="1"
+              spellcheck="false"
+              autocomplete="off"
+              autofocus
+              aria-label="PowerShell command"
+              placeholder="Enter PowerShell command."
+            ></textarea>
+          </div>
+          <button id="run">Run</button>
         </div>
       </div>
-      <div id="output">
-        <div class="label">Output</div>
-        <div class="content"></div>
-      </div>
+      <details id="settings">
+        <summary>Settings</summary>
+        <div class="setting">
+          <label for="containerWidth">Container width</label>
+          <input id="containerWidth" type="number" min="1" value="700" />
+          <select id="containerWidthUnit">
+            <option value="px">px</option>
+            <option value="%">%</option>
+          </select>
+        </div>
+        <div class="setting">
+          <label for="wrapLines">Wrap lines</label>
+          <input type="checkbox" id="wrapLines" checked />
+        </div>
+        <button id="resetSettings" type="button">Reset defaults</button>
+      </details>
     </div>
+
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-powershell.min.js"></script>
+
     <script>
       /* Display boxes and buttons */
+      const containerBox = document.getElementById("container");
       const cmdBox = document.getElementById("cmd");
       const outputBox = document.getElementById("output");
-      const otherStreamsBox = document.getElementById("otherStreams");
-      const errorBox = otherStreamsBox.querySelector(".error");
-      const warningBox = otherStreamsBox.querySelector(".warning");
-      const verboseBox = otherStreamsBox.querySelector(".verbose");
-      const debugBox = otherStreamsBox.querySelector(".debug");
-      const informationBox = otherStreamsBox.querySelector(".information");
-      const progressBox = otherStreamsBox.querySelector(".progress");
+      const terminal = document.getElementById("terminal");
+      const promptBox = document.getElementById("prompt");
+      const transcriptionLimit = 500;
+      let isRunning = false;
       const previewBox = document.getElementById("preview");
       const runBtn = document.getElementById("run");
       const highlightBox = document.getElementById("highlight");
+      const widthBox = document.getElementById("containerWidth");
+      const widthUnitBox = document.getElementById("containerWidthUnit");
+      const wrapLinesBox = document.getElementById("wrapLines");
+      const btnResetSettings = document.getElementById("resetSettings");
 
-      /* Completion vars */
+      /* Command tab completion */
       let completion = null;
       let completionIndex = -1;
       let completionSource = "";
@@ -353,8 +447,66 @@
         updatePreview();
       }
 
+      /* Pseudo-terminal */
+      function appendCommand(command) {
+        const entry = document.createElement("div");
+        entry.className = "command-entry";
+
+        const echo = document.createElement("div");
+        echo.className = "command-echo";
+
+        const prompt = document.createElement("span");
+        prompt.className = "prompt";
+        prompt.textContent = promptBox.textContent + " ";
+
+        const code = document.createElement("code");
+        code.className = "language-powershell";
+        code.textContent = command;
+
+        Prism.highlightElement(code);
+
+        echo.append(prompt, code);
+        entry.appendChild(echo);
+        outputBox.appendChild(entry);
+
+        while (outputBox.children.length > transcriptionLimit) {
+          outputBox.firstElementChild.remove();
+        }
+        return entry;
+      }
+
+      function appendStream(entry, stream, content) {
+        if (content == null || content === "") return;
+        const items = Array.isArray(content) ? content : [content];
+        for (const item of items) {
+          const element = document.createElement("div");
+          element.className = "stream " + stream;
+          element.textContent =
+            typeof item === "object"
+              ? JSON.stringify(item, null, 2)
+              : String(item);
+          entry.appendChild(element);
+        }
+      }
+
+      function isNearBottom() {
+        return (
+          terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight <
+          40
+        );
+      }
+
+      function scrollToBottom() {
+        terminal.scrollTop = terminal.scrollHeight;
+      }
+
+      function clearConsole() {
+        outputBox.replaceChildren();
+      }
+
       function syncScroll() {
         highlightBox.scrollLeft = cmdBox.scrollLeft;
+        highlightBox.scrollTop = cmdBox.scrollTop;
       }
       function resizeEditor() {
         cmdBox.style.height = "auto";
@@ -370,64 +522,79 @@
       cmdBox.addEventListener("scroll", syncScroll);
       cmdBox.addEventListener("keyup", syncScroll);
       cmdBox.addEventListener("click", syncScroll);
+      terminal.addEventListener("click", (e) => {
+        if (e.target.closest("#editor, button")) return;
+        if (window.getSelection()?.toString()) return;
+        cmdBox.focus({ preventScroll: true });
+      });
       updatePreview();
 
       window.addEventListener("resize", resizeEditor);
 
-      function runCmd() {
-        if (!cmdBox.value.trim()) return;
-        addHistory(cmdBox.value);
-        otherStreamsBox.querySelectorAll(":scope > div").forEach((elem) => {
-          elem.style.display = "none";
-          elem.querySelector(".content").textContent = "";
-        });
-        outputBox.querySelector(".content").textContent = "Running...";
-        fetch("/", {
-          method: "POST",
-          headers: { "Content-Type": "text/plain" },
-          body: cmdBox.value,
-        })
-          .then((r) => r.json())
-          .then((obj) => {
-            if (obj.Error.length > 0) {
-              errorBox.querySelector(".content").textContent = obj.Error;
-              errorBox.style.display = "block";
-            }
-            if (obj.Warning.length > 0) {
-              warningBox.querySelector(".content").textContent = obj.Warning;
-              warningBox.style.display = "block";
-            }
-            if (obj.Verbose.length > 0) {
-              verboseBox.querySelector(".content").textContent = obj.Verbose;
-              verboseBox.style.display = "block";
-            }
-            if (obj.Debug.length > 0) {
-              debugBox.querySelector(".content").textContent = obj.Debug;
-              debugBox.style.display = "block";
-            }
-            if (obj.Information.length > 0) {
-              informationBox.querySelector(".content").textContent =
-                obj.Information;
-              informationBox.style.display = "block";
-            }
-            if (obj.Progress.length > 0) {
-              progressBox.querySelector(".content").textContent = obj.Progress;
-              progressBox.style.display = "block";
-            }
-            if (obj.Output.length > 0) {
-              outputBox.querySelector(".content").textContent = obj.Output;
-            } else {
-              outputBox.querySelector(".content").textContent = "";
-            }
-          })
-          .catch((e) => {
-            errorBox.querySelector(".content").textContent = "Error: " + e;
-            errorBox.style.display = "block";
+      async function runCmd() {
+        if (isRunning || !cmdBox.value.trim()) return;
+        const command = cmdBox.value;
+        addHistory(command);
+        resetCompletion();
+        cmdBox.value = "";
+        updatePreview();
+
+        if (/^(Clear-Host|clear|cls)$/i.test(command.trim())) {
+          clearConsole();
+          return;
+        }
+
+        isRunning = true;
+        runBtn.disabled = true;
+
+        const entry = appendCommand(command);
+        scrollToBottom();
+
+        try {
+          const response = await fetch("/", {
+            method: "POST",
+            headers: { "Content-Type": "text/plain" },
+            body: command,
           });
+          const result = await response.json();
+          const followOutput = isNearBottom();
+          if (!response.ok) {
+            throw new Error(
+              result.Error || result.error || response.statusText,
+            );
+          }
+
+          for (const stream of [
+            "Output",
+            "Error",
+            "Warning",
+            "Verbose",
+            "Debug",
+            "Information",
+            "Progress",
+          ]) {
+            appendStream(entry, stream.toLowerCase(), result[stream]);
+          }
+          if (followOutput) scrollToBottom();
+        } catch (e) {
+          const followOutput = isNearBottom();
+          appendStream(entry, "error", e.message);
+          if (followOutput) scrollToBottom();
+        } finally {
+          isRunning = false;
+          runBtn.disabled = false;
+        }
       }
+
       runBtn.onclick = runCmd;
       cmdBox.addEventListener("keydown", (e) => {
         if (e.isComposing) return;
+        /* Allows using the Ctrl+L shortcut to clear the console */
+        if (e.ctrlKey && e.key.toLowerCase() === "l") {
+          e.preventDefault();
+          clearConsole();
+          return;
+        }
         if (e.key === "Tab") {
           e.preventDefault();
           completeCommand(e.shiftKey);
@@ -459,6 +626,63 @@
       cmdBox.addEventListener("input", resetCompletion);
       cmdBox.addEventListener("click", resetCompletion);
       runBtn.addEventListener("click", resetCompletion);
+
+      /* Settings */
+      const defaultSettings = {
+        containerWidth: 700,
+        containerWidthUnit: "px",
+        wrapLines: true,
+      };
+      let settings = { ...defaultSettings };
+
+      function applySettings() {
+        container.style.width =
+          settings.containerWidth + settings.containerWidthUnit;
+        container.classList.toggle("no-wrap", !settings.wrapLines);
+        widthBox.value = settings.containerWidth;
+        widthUnitBox.value = settings.containerWidthUnit;
+        wrapLinesBox.checked = settings.wrapLines;
+        widthBox.max = settings.containerWidthUnit === "%" ? "100" : "";
+        updatePreview();
+      }
+      function saveSettings() {
+        localStorage.setItem("pwshConsoleSettings", JSON.stringify(settings));
+      }
+      function loadSettings() {
+        try {
+          settings = {
+            ...defaultSettings,
+            ...JSON.parse(localStorage.getItem("pwshConsoleSettings") || "{}"),
+          };
+        } catch {
+          settings = { ...defaultSettings };
+        }
+        applySettings();
+      }
+      function resetSettings() {
+        settings = { ...defaultSettings };
+        applySettings();
+        saveSettings();
+      }
+      function updateSettings() {
+        const unit = widthUnitBox.value;
+        const width = widthBox.valueAsNumber;
+        if (Number.isFinite(width) && width > 0) {
+          settings.containerWidth = unit === "%" ? Math.min(width, 100) : width;
+        }
+        settings.containerWidthUnit = unit;
+        settings.wrapLines = wrapLinesBox.checked;
+
+        applySettings();
+        saveSettings();
+      }
+
+      widthBox.addEventListener("change", updateSettings);
+      widthUnitBox.addEventListener("change", updateSettings);
+      wrapLinesBox.addEventListener("change", updateSettings);
+      btnResetSettings.addEventListener("click", resetSettings);
+
+      loadSettings();
     </script>
   </body>
 </html>
