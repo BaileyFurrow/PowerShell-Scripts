@@ -14,7 +14,7 @@
     [x] Async cmdlet execution
     [x] Cmdlet cancel
     [x] Stream handling
-    [ ] Cmdlet history
+    [x] Cmdlet history
     [ ] Concurrent HTTP request handling
     [x] **Tab completion**
     [-] HTTP routing (WIP)

@@ -226,6 +226,7 @@
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-powershell.min.js"></script>
     <script>
+      /* Display boxes and buttons */
       const cmdBox = document.getElementById("cmd");
       const outputBox = document.getElementById("output");
       const otherStreamsBox = document.getElementById("otherStreams");
@@ -239,6 +240,7 @@
       const runBtn = document.getElementById("run");
       const highlightBox = document.getElementById("highlight");
 
+      /* Completion vars */
       let completion = null;
       let completionIndex = -1;
       let completionSource = "";
@@ -318,6 +320,39 @@
         updatePreview();
       }
 
+      /* Command history */
+      const commandHistory = [];
+      const historyLimit = 1000;
+      let historyIndex = 0;
+      let historyDraft = "";
+
+      function addHistory(command) {
+        if (command.trim() && commandHistory.at(-1) !== command) {
+          commandHistory.push(command);
+          if (commandHistory.length > historyLimit) {
+            commandHistory.shift();
+          }
+        }
+        historyIndex = commandHistory.length;
+        hsitoryDraft = "";
+      }
+
+      function navigateHistory(direction) {
+        const count = commandHistory.length;
+        if (!count) return;
+        if (historyIndex === count) {
+          historyDraft = cmdBox.value;
+        }
+        historyIndex = Math.max(0, Math.min(count, historyIndex + direction));
+
+        cmdBox.value =
+          historyIndex === count ? historyDraft : commandHistory[historyIndex];
+        cmdBox.setSelectionRange(cmdBox.value.length, cmdBox.value.length);
+
+        resetCompletion();
+        updatePreview();
+      }
+
       function syncScroll() {
         highlightBox.scrollLeft = cmdBox.scrollLeft;
       }
@@ -340,6 +375,8 @@
       window.addEventListener("resize", resizeEditor);
 
       function runCmd() {
+        if (!cmdBox.value.trim()) return;
+        addHistory(cmdBox.value);
         otherStreamsBox.querySelectorAll(":scope > div").forEach((elem) => {
           elem.style.display = "none";
           elem.querySelector(".content").textContent = "";
@@ -398,7 +435,25 @@
         }
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
+          resetCompletion();
           runCmd();
+          return;
+        }
+
+        if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (cmdBox.selectionStart !== cmdBox.selectionEnd) return;
+
+        const cursor = cmdBox.selectionStart;
+        const before = cmdBox.value.slice(0, cursor);
+        const after = cmdBox.value.slice(cursor);
+
+        if (e.key === "ArrowUp" && !before.includes("\n")) {
+          e.preventDefault();
+          navigateHistory(-1);
+        }
+        if (e.key === "ArrowDown" && !before.includes("\n")) {
+          e.preventDefault();
+          navigateHistory(1);
         }
       });
       cmdBox.addEventListener("input", resetCompletion);
