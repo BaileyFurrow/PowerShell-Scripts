@@ -371,7 +371,10 @@
           try {
             const response = await fetch("/api/complete", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "X-PowerShell-WebConsole": "true",
+              },
               body: JSON.stringify({
                 Command: source,
                 CursorPosition: cursor,
@@ -558,7 +561,10 @@
         try {
           const response = await fetch("/", {
             method: "POST",
-            headers: { "Content-Type": "text/plain" },
+            headers: {
+              "Content-Type": "text/plain",
+              "X-PowerShell-WebConsole": "true",
+            },
             body: command,
           });
           const result = await response.json();

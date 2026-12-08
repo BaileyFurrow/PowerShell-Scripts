@@ -23,9 +23,20 @@
     [ ] Interactive host
 #>
 
+[CmdletBinding()]
 param(
     # Port to host the web server on. 8080 by default.
-    [int[]] $Port = 8080
+    [int[]] $Port = 8080,
+
+    [Parameter()]
+    [ValidateSet('Basic', 'Windows')]
+    [string] $Authentication = 'Basic',
+
+    [PSCredential] $Credential,
+
+    [string[]] $AllowedUsers = @(),
+
+    [string[]] $AllowedGroups = @()
 )
 
 Add-Type -AssemblyName System.Net.HttpListener
@@ -40,6 +51,91 @@ foreach ($address in ([System.Net.Dns]::GetHostEntry($hostname).AddressList | Wh
     $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
     $listener.Prefixes.Add("http://${fqdn}:8080/")
 }
+
+switch ($Authentication) {
+    'Basic' {
+        if (-not $Credential) {
+            $Credential = Get-Credential -Message 'Set web console credentials'
+        }
+        if (-not $Credential) {
+            throw 'Credentials required for basic authentication.'
+        }
+        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Basic
+        $listener.Realm = 'PowerShell Web Console'
+    }
+
+    'Windows' {
+        if (-not $IsWindows) {
+            throw 'Windows credentials requires Windows. Duh.'
+        }
+        if (-not ($AllowedUsers.Count -or $AllowedGroups.Count)) {
+            throw 'At elast one authorized user or group must be specified.'
+        }
+        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Negotiate
+    }
+}
+
+if ($Authentication -eq 'Basic') {
+    $basicUsername = $Credential.UserName
+    $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+    $pwdHash = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
+        $Credential.GetNetworkCredential().Password,
+        $salt,
+        600000,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+        32
+    )
+    $Credential = $null
+}
+function Test-BasicCredential {
+    param(
+        [System.Net.HttpListenerBasicIdentity] $Identity
+    )
+    if (-not $Identity) {
+        return false
+    }
+    $hash = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
+        $Identity.Password,
+        $salt,
+        600000,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+        32
+    )
+    $pwdMatches = [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
+        $hash,
+        $pwdHash
+    )
+    return ($Identity.Name -ceq $basicUsername -and $pwdMatches)
+}
+function Test-ConsoleAuthorization {
+    param(
+        [System.Net.HttpListenerContext] $Context
+    )
+    $identity = $Context.User.Identity
+    switch ($Authentication) {
+        'Basic' {
+            return (
+                $identity -is [System.Net.HttpListenerBasicIdentity] -and (Test-BasicCredential -Identity $identity)
+            )
+        }
+        'Windows' {
+            if (-not $identity.IsAuthenticated) {
+                return $false
+            }
+            if ($AllowedUsers -contains $identity.Name) {
+                return $true
+            }
+            foreach ($group in $AllowedGroups) {
+                if ($Context.User.IsInRole($group)) {
+                    return $true
+                }
+            }
+            return $false
+        }
+    }
+    return $false
+}
+
 $listener.Start()
 Write-Host "Listening on the following:"
 Write-Host $listener.Prefixes
@@ -97,6 +193,24 @@ try {
         $context = $task.GetAwaiter().GetResult()
         $request = $context.Request
         $response = $context.Response
+
+        if (-not (Test-ConsoleAuthorization -Context $context)) {
+            if ($Authentication -eq 'Basic') {
+                $response.StatusCode = 401
+                $response.Headers['WWW-Authenticate'] = 'Basic realm="PowerShell Web Console"'
+            }
+            else {
+                $response.StatusCode = 403
+            }
+            $response.Close()
+            continue
+        }
+
+        if ($request.HttpMethod -eq 'POST' -and $request.Headers['X-PowerShell-WebConsole'] -cne 'true') {
+            $response.StatusCode = 403
+            $response.Close()
+            continue
+        }
 
         if ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/api/complete') {
             $reader = [System.IO.StreamReader]::new($request.InputStream, $request.ContentEncoding)
