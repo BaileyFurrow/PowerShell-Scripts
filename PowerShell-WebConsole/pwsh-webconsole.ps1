@@ -23,6 +23,11 @@
     [ ] Interactive host
 #>
 
+param(
+    # Port to host the web server on. 8080 by default.
+    [int[]] $Port = 8080
+)
+
 Add-Type -AssemblyName System.Net.HttpListener
 
 $html = Get-Content "$PSScriptRoot/index.html" -ErrorAction Stop
