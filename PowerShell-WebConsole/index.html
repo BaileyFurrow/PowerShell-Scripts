@@ -239,6 +239,85 @@
       const runBtn = document.getElementById("run");
       const highlightBox = document.getElementById("highlight");
 
+      let completion = null;
+      let completionIndex = -1;
+      let completionSource = "";
+      let completionPending = false;
+      let completionValue = "";
+      let completionCursor = 0;
+
+      function resetCompletion() {
+        completion = null;
+        completionIndex = -1;
+      }
+
+      async function completeCommand(reverse = false) {
+        if (completionPending) return;
+        if (
+          completion &&
+          (cmdBox.value !== completionValue ||
+            cmdBox.selectionStart !== completionCursor ||
+            cmdBox.selectionEnd !== completionCursor)
+        ) {
+          resetCompletion();
+        }
+
+        if (!completion) {
+          completionPending = true;
+          const source = cmdBox.value;
+          const cursor = cmdBox.selectionStart;
+
+          try {
+            const response = await fetch("/api/complete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                Command: source,
+                CursorPosition: cursor,
+              }),
+            });
+            if (!response.ok) {
+              throw new Error("Completion request failed");
+            }
+
+            const result = await response.json();
+            if (
+              cmdBox.value !== source ||
+              cmdBox.selectionStart !== cursor ||
+              cmdBox.selectionEnd !== cursor
+            )
+              return;
+            if (!result.Matches.length) return;
+
+            completion = result;
+            completionSource = source;
+            completionIndex = reverse ? 0 : -1;
+          } catch (e) {
+            console.error(e);
+            return;
+          } finally {
+            completionPending = false;
+          }
+        }
+
+        const count = completion.Matches.length;
+        const direction = reverse ? -1 : 1;
+        completionIndex = (completionIndex + direction + count) % count;
+        const match = completion.Matches[completionIndex];
+        const start = completion.ReplacementIndex;
+        const end = start + completion.ReplacementLength;
+        cmdBox.value =
+          completionSource.slice(0, start) +
+          match.CompletionText +
+          completionSource.slice(end);
+        const cursor = start + match.CompletionText.length;
+        cmdBox.setSelectionRange(cursor, cursor);
+        completionValue = cmdBox.value;
+        completionCursor = cursor;
+
+        updatePreview();
+      }
+
       function syncScroll() {
         highlightBox.scrollLeft = cmdBox.scrollLeft;
       }
@@ -311,11 +390,20 @@
       }
       runBtn.onclick = runCmd;
       cmdBox.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        if (e.isComposing) return;
+        if (e.key === "Tab") {
+          e.preventDefault();
+          completeCommand(e.shiftKey);
+          return;
+        }
+        if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           runCmd();
         }
       });
+      cmdBox.addEventListener("input", resetCompletion);
+      cmdBox.addEventListener("click", resetCompletion);
+      runBtn.addEventListener("click", resetCompletion);
     </script>
   </body>
 </html>

@@ -16,8 +16,8 @@
     [x] Stream handling
     [ ] Cmdlet history
     [ ] Concurrent HTTP request handling
-    [ ] **Tab completion**
-    [ ] HTTP routing
+    [x] **Tab completion**
+    [-] HTTP routing (WIP)
     [ ] Streaming cmdlet output
     [ ] Script params
     [ ] Interactive host
@@ -41,11 +41,42 @@ Write-Host $listener.Prefixes
 
 function Send-JsonResponse {
     param($response, $data, $status = 200)
-    $json = ConvertTo-Json $data -Compress
+    $json = ConvertTo-Json $data -Compress -Depth 5
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $response.StatusCode = $status
     $response.ContentType = "application/json"
     $response.OutputStream.Write($bytes, 0, $bytes.Length)
+}
+
+function Get-ConsoleCompletion {
+    param(
+        [string]$Command,
+        [int]$CursorPosition
+    )
+    $ps = [PowerShell]::Create($runspace)
+    try {
+        $completion = [System.Management.Automation.CommandCompletion]::CompleteInput(
+            $Command,
+            $CursorPosition,
+            $null,
+            $ps
+        )
+        @{
+            ReplacementIndex  = $completion.ReplacementIndex
+            ReplacementLength = $completion.ReplacementLength
+            Matches           = @(
+                $completion.CompletionMatches | Select-Object -Property @(
+                    'CompletionText'
+                    'ListItemText'
+                    'ResultType'
+                    'ToolTip'
+                )
+            )
+        }
+    }
+    finally {
+        $ps.Dispose()
+    }
 }
 
 try {
@@ -62,13 +93,28 @@ try {
         $request = $context.Request
         $response = $context.Response
 
-        if ($request.HttpMethod -eq 'GET') {
+        if ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/api/complete') {
+            $reader = [System.IO.StreamReader]::new($request.InputStream, $request.ContentEncoding)
+            try {
+                $body = $reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
+                $data = Get-ConsoleCompletion -Command $body.Command -CursorPosition $body.CursorPosition
+                Send-JsonResponse $response $data
+            }
+            catch {
+                Send-JsonResponse $response @{ Error = $_.ToString() } 500
+                Write-Host $_.ToString() -ForegroundColor Red
+            }
+            finally {
+                $reader.Dispose()
+            }
+        }
+        elseif ($request.HttpMethod -eq 'GET' -and $request.Url.AbsolutePath -eq '/') {
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($html)
             $response.ContentType = "text/html"
             $response.StatusCode = 200
             $response.OutputStream.Write($bytes, 0, $bytes.Length)
         }
-        elseif ($request.HttpMethod -eq 'POST') {
+        elseif ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/') {
             $reader = New-Object IO.StreamReader $request.InputStream, $request.ContentEncoding
             $command = $reader.ReadToEnd()
             $reader.Close()
