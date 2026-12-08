@@ -595,6 +595,10 @@
       function saveOutput() {
         /* innerText will preserve linebreaks */
         const fileContent = outputBox.innerText;
+        if (fileContent.length == 0) {
+          alert("Web console is currently empty. No data will be saved.");
+          return;
+        }
         const tempLink = document.createElement("a");
         const file = new Blob([fileContent], { type: "text/plain" });
         tempLink.href = URL.createObjectURL(file);
