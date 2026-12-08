@@ -88,14 +88,17 @@
       }
       /* /New editor CSS */
       /* New terminal-based output */
-      #run {
-        font-size: 1em;
+      button {
+        font: inherit;
         background: #444;
         color: #fff;
         border: none;
         border-radius: 4px;
         padding: 0.5em 1em;
         margin-left: 0.5em;
+      }
+      #saveOutput {
+        margin-top: 1em;
       }
       #prompt,
       #run {
@@ -296,6 +299,7 @@
           <button id="run">Run</button>
         </div>
       </div>
+      <button id="saveOutput">💾 Save Output</button>
       <details id="settings">
         <summary>Settings</summary>
         <div class="setting">
@@ -327,7 +331,8 @@
       const transcriptionLimit = 500;
       let isRunning = false;
       const previewBox = document.getElementById("preview");
-      const runBtn = document.getElementById("run");
+      const btnRun = document.getElementById("run");
+      const btnSave = document.getElementById("saveOutput");
       const highlightBox = document.getElementById("highlight");
       const widthBox = document.getElementById("containerWidth");
       const widthUnitBox = document.getElementById("containerWidthUnit");
@@ -545,7 +550,7 @@
         }
 
         isRunning = true;
-        runBtn.disabled = true;
+        btnRun.disabled = true;
 
         const entry = appendCommand(command);
         scrollToBottom();
@@ -563,7 +568,6 @@
               result.Error || result.error || response.statusText,
             );
           }
-
           for (const stream of [
             "Output",
             "Error",
@@ -582,17 +586,34 @@
           if (followOutput) scrollToBottom();
         } finally {
           isRunning = false;
-          runBtn.disabled = false;
+          btnRun.disabled = false;
         }
       }
 
-      runBtn.onclick = runCmd;
+      btnRun.onclick = runCmd;
+
+      function saveOutput() {
+        /* innerText will preserve linebreaks */
+        const fileContent = outputBox.innerText;
+        const tempLink = document.createElement("a");
+        const file = new Blob([fileContent], { type: "text/plain" });
+        tempLink.href = URL.createObjectURL(file);
+        tempLink.download = "pwshWebConsole-Output.txt";
+        tempLink.click();
+        URL.revokeObjectURL(tempLink.href);
+      }
+
       cmdBox.addEventListener("keydown", (e) => {
         if (e.isComposing) return;
         /* Allows using the Ctrl+L shortcut to clear the console */
         if (e.ctrlKey && e.key.toLowerCase() === "l") {
           e.preventDefault();
           clearConsole();
+          return;
+        }
+        if (e.ctrlKey && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          saveOutput();
           return;
         }
         if (e.key === "Tab") {
@@ -625,7 +646,8 @@
       });
       cmdBox.addEventListener("input", resetCompletion);
       cmdBox.addEventListener("click", resetCompletion);
-      runBtn.addEventListener("click", resetCompletion);
+      btnRun.addEventListener("click", resetCompletion);
+      btnSave.addEventListener("click", saveOutput);
 
       /* Settings */
       const defaultSettings = {
