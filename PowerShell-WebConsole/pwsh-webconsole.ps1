@@ -84,7 +84,7 @@ switch ($PSCmdlet.ParameterSetName) {
         if (-not ($AllowedUsers.Count -or $AllowedGroups.Count)) {
             throw 'At elast one authorized user or group must be specified.'
         }
-        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Negotiate
+        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Ntlm
     }
 }
 
@@ -243,9 +243,13 @@ try {
         }
         elseif ($request.HttpMethod -eq 'GET' -and $request.Url.AbsolutePath -eq '/') {
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($html)
-            $response.ContentType = "text/html"
+            $response.ContentType = "text/html; charset=utf-8"
+            $response.ContentLength64 = $bytes.Length
+            $response.Headers['Cache-Control'] = 'private, max-age=3600'
             $response.StatusCode = 200
             $response.OutputStream.Write($bytes, 0, $bytes.Length)
+            $response.Close($bytes, $true)
+            continue
         }
         elseif ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/') {
             $reader = New-Object IO.StreamReader $request.InputStream, $request.ContentEncoding

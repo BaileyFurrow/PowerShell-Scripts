@@ -319,6 +319,31 @@
           <label for="wrapLines">Wrap lines</label>
           <input type="checkbox" id="wrapLines" checked />
         </div>
+        <hr>
+        <div class="setting">
+          <label for="showError">Show Error Stream</label>
+          <input type="checkbox" id="showError" checked>
+        </div>
+        <div class="setting">
+          <label for="showWarning">Show Warning Stream</label>
+          <input type="checkbox" id="showWarning" checked>
+        </div>
+        <div class="setting">
+          <label for="showVerbose">Show Verbose Stream</label>
+          <input type="checkbox" id="showVerbose">
+        </div>
+        <div class="setting">
+          <label for="showDebug">Show Debug Stream</label>
+          <input type="checkbox" id="showDebug">
+        </div>
+        <div class="setting">
+          <label for="showInformation">Show Information Stream</label>
+          <input type="checkbox" id="showInformation" checked>
+        </div>
+        <div class="setting">
+          <label for="showProgress">Show Progress Stream</label>
+          <input type="checkbox" id="showProgress">
+        </div>
         <button id="resetSettings" type="button">Reset defaults</button>
       </details>
     </div>
@@ -342,6 +367,12 @@
       const widthBox = document.getElementById("containerWidth");
       const widthUnitBox = document.getElementById("containerWidthUnit");
       const wrapLinesBox = document.getElementById("wrapLines");
+      const showErrorBox = document.getElementById("showError");
+      const showWarningBox = document.getElementById("showWarning");
+      const showVerboseBox = document.getElementById("showVerbose");
+      const showDebugBox = document.getElementById("showDebug");
+      const showInformationBox = document.getElementById("showInformation");
+      const showProgressBox = document.getElementById("showProgress");
       const btnResetSettings = document.getElementById("resetSettings");
 
       /* Command tab completion */
@@ -588,12 +619,14 @@
             "Information",
             "Progress",
           ]) {
+            if (stream != "Output" && !document.getElementById("show" + stream)?.checked) continue;
             appendStream(entry, stream.toLowerCase(), result[stream]);
           }
           if (followOutput) scrollToBottom();
         } catch (e) {
           const followOutput = isNearBottom();
           appendStream(entry, "error", e.message);
+          console.error(e);
           if (followOutput) scrollToBottom();
         } finally {
           isRunning = false;
@@ -669,6 +702,12 @@
         containerWidth: 700,
         containerWidthUnit: "px",
         wrapLines: true,
+        showError: true,
+        showWarning: true,
+        showVerbose: false,
+        showDebug: false,
+        showInformation: true,
+        showProgress: false,
       };
       let settings = { ...defaultSettings };
 
@@ -680,6 +719,12 @@
         widthUnitBox.value = settings.containerWidthUnit;
         wrapLinesBox.checked = settings.wrapLines;
         widthBox.max = settings.containerWidthUnit === "%" ? "100" : "";
+        showErrorBox.checked = settings.showError;
+        showWarningBox.checked = settings.showWarning;
+        showVerboseBox.checked = settings.showVerbose;
+        showDebugBox.checked = settings.showDebug;
+        showInformationBox.checked = settings.showInformation;
+        showProgressBox.checked = settings.showProgress;
         updatePreview();
       }
       function saveSettings() {
@@ -709,6 +754,13 @@
         }
         settings.containerWidthUnit = unit;
         settings.wrapLines = wrapLinesBox.checked;
+        
+        settings.showError = showErrorBox.checked;
+        settings.showWarning = showWarningBox.checked;
+        settings.showVerbose = showVerboseBox.checked;
+        settings.showDebug = showDebugBox.checked;
+        settings.showInformation = showInformationBox.checked;
+        settings.showProgress = showProgressBox.checked;
 
         applySettings();
         saveSettings();
@@ -720,6 +772,7 @@
       btnResetSettings.addEventListener("click", resetSettings);
 
       loadSettings();
+      //# sourceURL=pwsh-webconsole.js
     </script>
   </body>
 </html>
