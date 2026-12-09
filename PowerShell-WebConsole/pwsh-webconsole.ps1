@@ -23,40 +23,53 @@
     [ ] Interactive host
 #>
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'BasicAuth')]
 param(
-    # Port to host the web server on. 8080 by default.
-    [int[]] $Port = 8080,
-
+    # Run script as a job/daemon
     [Parameter()]
-    [ValidateSet('Basic', 'Windows')]
-    [string] $Authentication = 'Basic',
+    [Alias('Daemon')]
+    [switch] $AsJob,
 
+    # Port to host the web server on. 8080 by default.
+    [Parameter()]
+    [int] $Port = 8080,
+
+    [Parameter(Mandatory, ParameterSetName = 'BasicAuth')]
     [PSCredential] $Credential,
 
+    [Parameter(ParameterSetName = 'WinAuth')]
     [string[]] $AllowedUsers = @(),
 
+    [Parameter(ParameterSetName = 'WinAuth')]
     [string[]] $AllowedGroups = @()
 )
 
 Add-Type -AssemblyName System.Net.HttpListener
 
+if ($AsJob) {
+    $PSBoundParameters.Remove('AsJob') | Out-Null
+    return Start-Job -Name 'PSWebConsole' -ScriptBlock {
+        param($ScriptPath, $Parameters)
+        & $ScriptPath @Parameters
+    } -ArgumentList $PSCommandPath, $PSBoundParameters
+}
+
 $html = Get-Content "$PSScriptRoot/index.html" -ErrorAction Stop
 
 $hostname = [System.Net.Dns]::GetHostName().ToLowerInvariant()
 $listener = [System.Net.HttpListener]::new()
-$listener.Prefixes.Add("http://localhost:8080/")
-$listener.Prefixes.Add("http://${hostname}:8080/")
+$listener.Prefixes.Add("http://localhost:$Port/")
+$listener.Prefixes.Add("http://${hostname}:$Port/")
 foreach ($address in ([System.Net.Dns]::GetHostEntry($hostname).AddressList | Where-Object AddressFamily -EQ 'InterNetwork')) {
     $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
-    $listener.Prefixes.Add("http://${fqdn}:8080/")
+    $listener.Prefixes.Add("http://${fqdn}:$Port/")
 }
 
-switch ($Authentication) {
-    'Basic' {
-        if (-not $Credential) {
-            $Credential = Get-Credential -Message 'Set web console credentials'
-        }
+switch ($PSCmdlet.ParameterSetName) {
+    'BasicAuth' {
+        # if (-not $Credential) {
+        #     $Credential = Get-Credential -Message 'Set web console credentials'
+        # }
         if (-not $Credential) {
             throw 'Credentials required for basic authentication.'
         }
@@ -64,7 +77,7 @@ switch ($Authentication) {
         $listener.Realm = 'PowerShell Web Console'
     }
 
-    'Windows' {
+    'WinAuth' {
         if (-not $IsWindows) {
             throw 'Windows credentials requires Windows. Duh.'
         }
@@ -75,7 +88,7 @@ switch ($Authentication) {
     }
 }
 
-if ($Authentication -eq 'Basic') {
+if ($PSCmdlet.ParameterSetName -eq 'BasicAuth') {
     $basicUsername = $Credential.UserName
     $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
     $pwdHash = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
@@ -112,13 +125,13 @@ function Test-ConsoleAuthorization {
         [System.Net.HttpListenerContext] $Context
     )
     $identity = $Context.User.Identity
-    switch ($Authentication) {
-        'Basic' {
+    switch ($PSCmdlet.ParameterSetName) {
+        'BasicAuth' {
             return (
                 $identity -is [System.Net.HttpListenerBasicIdentity] -and (Test-BasicCredential -Identity $identity)
             )
         }
-        'Windows' {
+        'WinAuth' {
             if (-not $identity.IsAuthenticated) {
                 return $false
             }
@@ -137,6 +150,7 @@ function Test-ConsoleAuthorization {
 }
 
 $listener.Start()
+Write-Host "Using $($PSCmdlet.ParameterSetName) authentication."
 Write-Host "Listening on the following:"
 Write-Host $listener.Prefixes
 
@@ -195,7 +209,7 @@ try {
         $response = $context.Response
 
         if (-not (Test-ConsoleAuthorization -Context $context)) {
-            if ($Authentication -eq 'Basic') {
+            if ($PSCmdlet.ParameterSetName -eq 'BasicAuth') {
                 $response.StatusCode = 401
                 $response.Headers['WWW-Authenticate'] = 'Basic realm="PowerShell Web Console"'
             }
