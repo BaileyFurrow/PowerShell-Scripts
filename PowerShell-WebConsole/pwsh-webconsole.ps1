@@ -6,9 +6,10 @@
     cmdlets on the host device. This is useful for running cmdlets that are tied to modules you do not want to
     distribute.
 .NOTES
+    Author: Bailey Furrow
     TODO
-    [ ] Authentication and ACL
-    [ ] Cross-origin protection
+    [x] Authentication and ACL
+    [x] Cross-origin protection
     [x] Dispose instances
     [x] Persistent runspace
     [x] Async cmdlet execution
@@ -18,14 +19,14 @@
     [ ] Concurrent HTTP request handling
     [x] **Tab completion**
     [-] HTTP routing (WIP)
-    [ ] Streaming cmdlet output
-    [ ] Script params
+    [x] Streaming cmdlet output
+    [x] Script params
     [ ] Interactive host
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'BasicAuth')]
 param(
-    # Run script as a job/daemon
+    # Run script as a job/daemon. Uses a named 'PSWebConsole' job. Stop service using `Stop-Job -Name PSWebConsole`
     [Parameter()]
     [Alias('Daemon')]
     [switch] $AsJob,
@@ -34,17 +35,43 @@ param(
     [Parameter()]
     [int] $Port = 8080,
 
+    <#
+        Custom credentials to provide to site to login. Only one set of credentials allowed.
+        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
+        start.
+    #>
     [Parameter(Mandatory, ParameterSetName = 'BasicAuth')]
     [PSCredential] $Credential,
 
+    <#
+        Use HTTP basic authentication to authenticate against a Windows/AD account. Prompts for login credentials
+        instead of using Kerberos/NTLM.
+        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
+        start.
+    #>
+    [Parameter(ParameterSetName = 'BasicWinAuth')]
+    [switch] $UseBasicWindowsAuth,
+
+    <#
+        Specify a list of authorized Windows/AD users permitted to use service.
+        Must be in 'DOMAIN\username' format. Uses pre-Windows 2000 usernames/SamAccountName.
+        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
+        start.
+    #>
     [Parameter(ParameterSetName = 'WinAuth')]
+    [Parameter(ParameterSetName = 'BasicWinAuth')]
     [string[]] $AllowedUsers = @(),
 
+    <#
+        Specify a list of authorized Windows/AD groups permitted to use service.
+        Must be in 'DOMAIN\groupname' format. Uses pre-Windows 2000 groupnames/SamAccountName.
+        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
+        start.
+    #>
     [Parameter(ParameterSetName = 'WinAuth')]
+    [Parameter(ParameterSetName = 'BasicWinAuth')]
     [string[]] $AllowedGroups = @()
 )
-
-Add-Type -AssemblyName System.Net.HttpListener
 
 if ($AsJob) {
     $PSBoundParameters.Remove('AsJob') | Out-Null
@@ -54,13 +81,16 @@ if ($AsJob) {
     } -ArgumentList $PSCommandPath, $PSBoundParameters
 }
 
+Add-Type -AssemblyName System.Net.HttpListener
 $html = Get-Content "$PSScriptRoot/index.html" -ErrorAction Stop
 
 $hostname = [System.Net.Dns]::GetHostName().ToLowerInvariant()
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Prefixes.Add("http://${hostname}:$Port/")
-foreach ($address in ([System.Net.Dns]::GetHostEntry($hostname).AddressList | Where-Object AddressFamily -EQ 'InterNetwork')) {
+$addressList = [System.Net.Dns]::GetHostEntry($hostname).AddressList |
+    Where-Object AddressFamily -EQ 'InterNetwork'
+foreach ($address in $addressList) {
     $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
     $listener.Prefixes.Add("http://${fqdn}:$Port/")
 }
@@ -87,7 +117,6 @@ switch ($PSCmdlet.ParameterSetName) {
         $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Ntlm
     }
 }
-
 if ($PSCmdlet.ParameterSetName -eq 'BasicAuth') {
     $basicUsername = $Credential.UserName
     $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
@@ -127,9 +156,8 @@ function Test-ConsoleAuthorization {
     $identity = $Context.User.Identity
     switch ($PSCmdlet.ParameterSetName) {
         'BasicAuth' {
-            return (
-                $identity -is [System.Net.HttpListenerBasicIdentity] -and (Test-BasicCredential -Identity $identity)
-            )
+            $isBasicId = $identity -is [System.Net.HttpListenerBasicIdentity]
+            return $isBasicId -and (Test-BasicCredential -Identity $identity)
         }
         'WinAuth' {
             if (-not $identity.IsAuthenticated) {
