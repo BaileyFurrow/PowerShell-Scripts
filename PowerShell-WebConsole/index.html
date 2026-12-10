@@ -3,6 +3,10 @@
   <head>
     <title>PowerShell Web Host</title>
     <meta charset="UTF-8" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>"
+    />
     <style>
       :root {
         --prompt-color: #82aaff;
@@ -12,6 +16,7 @@
         background: #222;
         color: #ddd;
       }
+
       /* New editor CSS */
       #commandBar {
         display: flex;
@@ -87,6 +92,7 @@
         text-shadow: none;
       }
       /* /New editor CSS */
+
       /* New terminal-based output */
       button {
         font: inherit;
@@ -116,6 +122,7 @@
       #output {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+        font: 1em / 1 monospace;
       }
       #terminal,
       #output {
@@ -177,6 +184,7 @@
       .stream.progress {
         color: #86efac;
       }
+
       /* Settings */
       #settings {
         margin-top: 1em;
@@ -219,6 +227,8 @@
         margin: 1em 0 0 auto;
         cursor: pointer;
       }
+
+      /* Container and line wrapping */
       #container {
         max-width: 100%;
         width: 700px;
@@ -243,6 +253,8 @@
         overflow-x: auto;
         scrollbar-width: none;
       }
+
+      /* Syntax highlight recoloring */
       .token.operator {
         color: #ffcb6b;
       }
@@ -268,12 +280,36 @@
         /* line-height: inherit; */
         /* white-space: pre-wrap !important; */
       }
+
+      /* Cmdlet in progress indicator */
+      .running {
+        display: flex;
+        align-items: center;
+        gap: 0.75em;
+        color: #999;
+        margin: 0.5em 0;
+      }
+      .running::before {
+        content: "";
+        width: 0.8em;
+        height: 0.8em;
+        border: 2px solid #555;
+        border-top-color: #82aaff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
     </style>
     <link
       href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism-tomorrow.min.css"
       rel="stylesheet"
     />
   </head>
+
   <body>
     <div id="container">
       <h2>PowerShell Web Host</h2>
@@ -319,30 +355,30 @@
           <label for="wrapLines">Wrap lines</label>
           <input type="checkbox" id="wrapLines" checked />
         </div>
-        <hr>
+        <hr />
         <div class="setting">
           <label for="showError">Show Error Stream</label>
-          <input type="checkbox" id="showError" checked>
+          <input type="checkbox" id="showError" checked />
         </div>
         <div class="setting">
           <label for="showWarning">Show Warning Stream</label>
-          <input type="checkbox" id="showWarning" checked>
+          <input type="checkbox" id="showWarning" checked />
         </div>
         <div class="setting">
           <label for="showVerbose">Show Verbose Stream</label>
-          <input type="checkbox" id="showVerbose">
+          <input type="checkbox" id="showVerbose" />
         </div>
         <div class="setting">
           <label for="showDebug">Show Debug Stream</label>
-          <input type="checkbox" id="showDebug">
+          <input type="checkbox" id="showDebug" />
         </div>
         <div class="setting">
           <label for="showInformation">Show Information Stream</label>
-          <input type="checkbox" id="showInformation" checked>
+          <input type="checkbox" id="showInformation" checked />
         </div>
         <div class="setting">
           <label for="showProgress">Show Progress Stream</label>
-          <input type="checkbox" id="showProgress">
+          <input type="checkbox" id="showProgress" />
         </div>
         <button id="resetSettings" type="button">Reset defaults</button>
       </details>
@@ -590,8 +626,18 @@
 
         isRunning = true;
         btnRun.disabled = true;
+        cmdBox.readOnly = true;
 
         const entry = appendCommand(command);
+        const indicator = document.createElement("div");
+        indicator.className = "running";
+        const startTime = performance.now();
+        const timer = setInterval(() => {
+          const elapsed = (performance.now() - startTime) / 1000;
+          indicator.textContent =
+            "Running command... (" + elapsed.toFixed(1) + "s)";
+        });
+        entry.appendChild(indicator);
         scrollToBottom();
 
         try {
@@ -619,7 +665,11 @@
             "Information",
             "Progress",
           ]) {
-            if (stream != "Output" && !document.getElementById("show" + stream)?.checked) continue;
+            if (
+              stream != "Output" &&
+              !document.getElementById("show" + stream)?.checked
+            )
+              continue;
             appendStream(entry, stream.toLowerCase(), result[stream]);
           }
           if (followOutput) scrollToBottom();
@@ -629,8 +679,10 @@
           console.error(e);
           if (followOutput) scrollToBottom();
         } finally {
+          indicator.remove();
           isRunning = false;
           btnRun.disabled = false;
+          cmdBox.readOnly = false;
         }
       }
 
@@ -754,7 +806,7 @@
         }
         settings.containerWidthUnit = unit;
         settings.wrapLines = wrapLinesBox.checked;
-        
+
         settings.showError = showErrorBox.checked;
         settings.showWarning = showWarningBox.checked;
         settings.showVerbose = showVerboseBox.checked;
