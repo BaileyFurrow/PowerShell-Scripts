@@ -192,13 +192,36 @@
       }
 
       /* Settings */
-      #settings {
-        margin-top: 1em;
-        background: var(--page-bg);
+      #btnShowSettings {
+        font-size: 2em;
+        aspect-ratio: 1;
+        padding: 0.5em;
+        border: 2px solid #888;
+        border-radius: 50%;
+        position: fixed;
+        bottom: 1em;
+        left: 1em;
       }
-      #settings summary {
-        cursor: pointer;
+      #settings {
+        background: var(--page-bg);
+        color: var(--text-color);
+      }
+      [popover]::backdrop {
+        background: rgb(0 0 0 / 0.3);
+      }
+      #settings .settingsHeader {
+        font-size: 1.2em;
         user-select: none;
+      }
+      #settings details {
+        border-top: 2px solid var(--text-color);
+        margin: 1em 0;
+        padding: 1em 0;
+      }
+      #settings details summary {
+        user-select: none;
+        cursor: pointer;
+        font-style: italic;
       }
       #settings .setting {
         display: flex;
@@ -332,8 +355,8 @@
         </div>
       </div>
       <button id="saveOutput">💾 Save Output</button>
-      <details id="settings">
-        <summary>Settings</summary>
+      <div id="settings" popover>
+        <div class="settingsHeader">Settings</div>
         <div class="setting">
           <label for="containerWidth">Container width</label>
           <input id="containerWidth" type="number" min="1" value="700" />
@@ -346,34 +369,38 @@
           <label for="wrapLines">Wrap lines</label>
           <input type="checkbox" id="wrapLines" checked />
         </div>
-        <hr />
-        <div class="setting">
-          <label for="showError">Show Error Stream</label>
-          <input type="checkbox" id="showError" checked />
-        </div>
-        <div class="setting">
-          <label for="showWarning">Show Warning Stream</label>
-          <input type="checkbox" id="showWarning" checked />
-        </div>
-        <div class="setting">
-          <label for="showVerbose">Show Verbose Stream</label>
-          <input type="checkbox" id="showVerbose" />
-        </div>
-        <div class="setting">
-          <label for="showDebug">Show Debug Stream</label>
-          <input type="checkbox" id="showDebug" />
-        </div>
-        <div class="setting">
-          <label for="showInformation">Show Information Stream</label>
-          <input type="checkbox" id="showInformation" checked />
-        </div>
-        <div class="setting">
-          <label for="showProgress">Show Progress Stream</label>
-          <input type="checkbox" id="showProgress" />
-        </div>
+        <details>
+          <summary>Show text streams (error, warning, etc.)</summary>
+          <div class="setting">
+            <label for="showError">Show Error Stream</label>
+            <input type="checkbox" id="showError" checked />
+          </div>
+          <div class="setting">
+            <label for="showWarning">Show Warning Stream</label>
+            <input type="checkbox" id="showWarning" checked />
+          </div>
+          <div class="setting">
+            <label for="showVerbose">Show Verbose Stream</label>
+            <input type="checkbox" id="showVerbose" />
+          </div>
+          <div class="setting">
+            <label for="showDebug">Show Debug Stream</label>
+            <input type="checkbox" id="showDebug" />
+          </div>
+          <div class="setting">
+            <label for="showInformation">Show Information Stream</label>
+            <input type="checkbox" id="showInformation" checked />
+          </div>
+          <div class="setting">
+            <label for="showProgress">Show Progress Stream</label>
+            <input type="checkbox" id="showProgress" />
+          </div>
+        </details>
         <button id="resetSettings" type="button">Reset defaults</button>
-      </details>
+      </div>
     </div>
+
+    <button id="btnShowSettings" popovertarget="settings">⚙️</button>
 
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-powershell.min.js"></script>
