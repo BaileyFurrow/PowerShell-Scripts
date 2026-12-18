@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Launces web server on this device to remotely run Powershell cmdlets.
+    Starts the PowerShell web console on this device.
 .DESCRIPTION
     Using the HTTPListener class, runs a mini web server that allows other devices to remotely run PowerShell
     cmdlets on the host device. This is useful for running cmdlets that are tied to modules you do not want to
@@ -36,20 +36,15 @@ param(
     [int] $Port = 8080,
 
     <#
-        Custom credentials to provide to site to login. Only one set of credentials allowed.
-        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
-        start.
+        Set the single username and password accepted by HTTP Basic authentication.
     #>
     [Parameter(Mandatory, ParameterSetName = 'BasicAuth')]
     [PSCredential] $Credential,
 
     <#
-        Use HTTP basic authentication to authenticate against a Windows/AD account. Prompts for login credentials
-        instead of using Kerberos/NTLM.
-        Windows only. Attempted use in non-Windows environments will return an error and the service will fail to
-        start.
+        Reserved for Windows Basic authentication, which is not implemented.
     #>
-    [Parameter(ParameterSetName = 'BasicWinAuth')]
+    [Parameter(Mandatory, ParameterSetName = 'BasicWinAuth')]
     [switch] $UseBasicWindowsAuth,
 
     <#
@@ -82,79 +77,38 @@ if ($AsJob) {
 }
 
 Add-Type -AssemblyName System.Net.HttpListener
-$html = Get-Content "$PSScriptRoot/index.html" -ErrorAction Stop
+$authMode = $PSCmdlet.ParameterSetName
+$realm = 'PowerShell Web Console'
 
-$hostname = [System.Net.Dns]::GetHostName().ToLowerInvariant()
-$listener = [System.Net.HttpListener]::new()
-$listener.Prefixes.Add("http://localhost:$Port/")
-$listener.Prefixes.Add("http://${hostname}:$Port/")
-$addressList = [System.Net.Dns]::GetHostEntry($hostname).AddressList |
-    Where-Object AddressFamily -EQ 'InterNetwork'
-foreach ($address in $addressList) {
-    $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
-    $listener.Prefixes.Add("http://${fqdn}:$Port/")
-}
+function Get-ConsolePasswordHash {
+    param([string] $Password, [byte[]] $Salt)
 
-switch ($PSCmdlet.ParameterSetName) {
-    'BasicAuth' {
-        # if (-not $Credential) {
-        #     $Credential = Get-Credential -Message 'Set web console credentials'
-        # }
-        if (-not $Credential) {
-            throw 'Credentials required for basic authentication.'
-        }
-        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Basic
-        $listener.Realm = 'PowerShell Web Console'
-    }
-
-    'WinAuth' {
-        if (-not $IsWindows) {
-            throw 'Windows credentials requires Windows. Duh.'
-        }
-        if (-not ($AllowedUsers.Count -or $AllowedGroups.Count)) {
-            throw 'At elast one authorized user or group must be specified.'
-        }
-        $listener.AuthenticationSchemes = [System.Net.AuthenticationSchemes]::Ntlm
-    }
-}
-if ($PSCmdlet.ParameterSetName -eq 'BasicAuth') {
-    $basicUsername = $Credential.UserName
-    $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-    $pwdHash = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
-        $Credential.GetNetworkCredential().Password,
-        $salt,
+    return ,([System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
+        $Password,
+        $Salt,
         600000,
         [System.Security.Cryptography.HashAlgorithmName]::SHA256,
         32
-    )
-    $Credential = $null
+    ))
 }
+
 function Test-BasicCredential {
-    param(
-        [System.Net.HttpListenerBasicIdentity] $Identity
+    param([System.Net.HttpListenerBasicIdentity] $Identity)
+
+    if (-not $Identity) { return $false }
+    $hash = Get-ConsolePasswordHash -Password $Identity.Password -Salt $salt
+    $matchesPassword = [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
+        $hash, $pwdHash
     )
-    if (-not $Identity) {
-        return false
-    }
-    $hash = [System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
-        $Identity.Password,
-        $salt,
-        600000,
-        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
-        32
-    )
-    $pwdMatches = [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
-        $hash,
-        $pwdHash
-    )
-    return ($Identity.Name -ceq $basicUsername -and $pwdMatches)
+    return $Identity.Name -ceq $basicUsername -and $matchesPassword
 }
+
 function Test-ConsoleAuthorization {
     param(
         [System.Net.HttpListenerContext] $Context
     )
     $identity = $Context.User.Identity
-    switch ($PSCmdlet.ParameterSetName) {
+    switch ($authMode) {
         'BasicAuth' {
             $isBasicId = $identity -is [System.Net.HttpListenerBasicIdentity]
             return $isBasicId -and (Test-BasicCredential -Identity $identity)
@@ -177,18 +131,27 @@ function Test-ConsoleAuthorization {
     return $false
 }
 
-$listener.Start()
-Write-Host "Using $($PSCmdlet.ParameterSetName) authentication."
-Write-Host "Listening on the following:"
-Write-Host $listener.Prefixes
+function Read-ConsoleBody {
+    param([System.Net.HttpListenerRequest] $Request)
+
+    $reader = [System.IO.StreamReader]::new($Request.InputStream, $Request.ContentEncoding)
+    try {
+        return $reader.ReadToEnd()
+    }
+    finally {
+        $reader.Dispose()
+    }
+}
 
 function Send-JsonResponse {
-    param($response, $data, $status = 200)
-    $json = ConvertTo-Json $data -Compress -Depth 5
+    param($Response, $Data, [int] $Status = 200)
+
+    $json = ConvertTo-Json -InputObject $Data -Compress -Depth 5
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
-    $response.StatusCode = $status
-    $response.ContentType = "application/json"
-    $response.OutputStream.Write($bytes, 0, $bytes.Length)
+    $Response.StatusCode = $Status
+    $Response.ContentType = 'application/json'
+    $Response.ContentLength64 = $bytes.Length
+    $Response.OutputStream.Write($bytes, 0, $bytes.Length)
 }
 
 function Get-ConsoleCompletion {
@@ -222,117 +185,169 @@ function Get-ConsoleCompletion {
     }
 }
 
+function Invoke-ConsoleCommand {
+    param([string] $Command)
+
+    $ps = [PowerShell]::Create($runspace)
+    try {
+        $ps.AddScript($command, $false) | Out-Null
+        $invocation = $ps.BeginInvoke()
+
+        while (-not $invocation.IsCompleted) {
+            Start-Sleep -Milliseconds 50
+        }
+        $result = $ps.EndInvoke($invocation)
+
+        # Collect output, errors, and info messages
+        $output = ($result | Out-String)
+        $data = @{
+            Output      = $output
+            Error       = @($ps.Streams.Error | ForEach-Object ToString)
+            Warning     = @($ps.Streams.Warning | ForEach-Object Message)
+            Verbose     = @($ps.Streams.Verbose | ForEach-Object Message)
+            Debug       = @($ps.Streams.Debug | ForEach-Object Message)
+            Information = @($ps.Streams.Information | ForEach-Object MessageData)
+            Progress    = @($ps.Streams.Progress)
+            State       = $ps.InvocationStateInfo.State.ToString()
+        }
+        if ($data.Error.Count) {
+            Write-Host $data.Error -ForegroundColor Red
+        }
+        if ($data.Output.Length) {
+            Write-Host "Output from command $Command" -ForegroundColor Green
+        }
+        return $data
+    }
+    finally {
+        $ps.Dispose()
+    }
+}
+
+function Invoke-ConsoleRequest {
+    param([System.Net.HttpListenerContext] $Context)
+
+    $request = $Context.Request
+    $response = $Context.Response
+    $path = $request.Url.AbsolutePath
+
+    if (-not (Test-ConsoleAuthorization -Context $Context)) {
+        if ($authMode -eq 'BasicAuth') {
+            $response.StatusCode = 401
+            $response.Headers['WWW-Authenticate'] = 'Basic realm="{0}"' -f $realm
+        }
+        else {
+            $response.StatusCode = 403
+        }
+        return
+    }
+
+    if ($request.HttpMethod -eq 'GET' -and $path -eq '/') {
+        $response.ContentType = 'text/html; charset=utf-8'
+        $response.ContentLength64 = $htmlBytes.Length
+        $response.Headers['Cache-Control'] = 'private, max-age=3600'
+        $response.OutputStream.Write($htmlBytes, 0, $htmlBytes.Length)
+        return
+    }
+
+    if ($request.HttpMethod -ne 'POST') {
+        $response.StatusCode = 405
+        return
+    }
+    if ($request.Headers['X-PowerShell-WebConsole'] -cne 'true') {
+        $response.StatusCode = 403
+        return
+    }
+
+    try {
+        switch ($path) {
+            '/api/complete' {
+                $body = Read-ConsoleBody -Request $request | ConvertFrom-Json -ErrorAction Stop
+                $data = Get-ConsoleCompletion -Command $body.Command -CursorPosition $body.CursorPosition
+            }
+            '/' {
+                $data = Invoke-ConsoleCommand -Command (Read-ConsoleBody -Request $request)
+            }
+            default {
+                $response.StatusCode = 405
+                return
+            }
+        }
+    }
+    catch {
+        Send-JsonResponse -Response $response -Data @{ Error = $_.ToString() } -Status 500
+        return
+    }
+    Send-JsonResponse -Response $response -Data $data
+}
+
+switch ($authMode) {
+    'BasicAuth' {
+        $scheme = [System.Net.AuthenticationSchemes]::Basic
+        $basicUsername = $Credential.UserName
+        $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+        $pwdHash = Get-ConsolePasswordHash -Password $Credential.GetNetworkCredential().Password -Salt $salt
+        $Credential = $null
+    }
+    'WinAuth' {
+        if (-not $IsWindows) {
+            throw 'Windows authentication requires Windows.'
+        }
+        if (-not ($AllowedUsers.Count -or $AllowedGroups.Count)) {
+            throw 'Specify at least one authorized user or group.'
+        }
+        $scheme = [System.Net.AuthenticationSchemes]::Ntlm
+    }
+    default {
+        throw "Authentication mode '$authMode' is not implemented."
+    }
+}
+
+$htmlBytes = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'index.html'))
+$listener = [System.Net.HttpListener]::new()
+$runspace = $null
 try {
+    $listener.AuthenticationSchemes = $scheme
+    $listener.Realm = $realm
+    $hostname = [System.Net.Dns]::GetHostName().ToLowerInvariant()
+    $listener.Prefixes.Add("http://localhost:$Port/")
+    $listener.Prefixes.Add("http://${hostname}:$Port/")
+    $addressList = [System.Net.Dns]::GetHostEntry($hostname).AddressList |
+        Where-Object AddressFamily -EQ 'InterNetwork'
+    foreach ($address in $addressList) {
+        $fqdn = [System.Net.Dns]::GetHostEntry($address.IPAddressToString).HostName.ToLowerInvariant()
+        $listener.Prefixes.Add("http://${fqdn}:$Port/")
+    }
+
     $runspace = [runspacefactory]::CreateRunspace()
     $runspace.Open()
+    $listener.Start()
+    Write-Host "Using $authMode authentication."
+    Write-Host "Listening on the following:"
+    Write-Host $listener.Prefixes
 
     while ($listener.IsListening) {
+        # Poll so Ctrl+C can interrupt the wait.
         $task = $listener.GetContextAsync()
         while (-not $task.IsCompleted) {
             Start-Sleep -Milliseconds 100
         }
 
         $context = $task.GetAwaiter().GetResult()
-        $request = $context.Request
-        $response = $context.Response
-
-        if (-not (Test-ConsoleAuthorization -Context $context)) {
-            if ($PSCmdlet.ParameterSetName -eq 'BasicAuth') {
-                $response.StatusCode = 401
-                $response.Headers['WWW-Authenticate'] = 'Basic realm="PowerShell Web Console"'
-            }
-            else {
-                $response.StatusCode = 403
-            }
-            $response.Close()
-            continue
+        try {
+            Invoke-ConsoleRequest -Context $context
         }
-
-        if ($request.HttpMethod -eq 'POST' -and $request.Headers['X-PowerShell-WebConsole'] -cne 'true') {
-            $response.StatusCode = 403
-            $response.Close()
-            continue
+        catch {
+            Write-Warning $_.Exception.Message
         }
-
-        if ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/api/complete') {
-            $reader = [System.IO.StreamReader]::new($request.InputStream, $request.ContentEncoding)
-            try {
-                $body = $reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
-                $data = Get-ConsoleCompletion -Command $body.Command -CursorPosition $body.CursorPosition
-                Send-JsonResponse $response $data
-            }
-            catch {
-                Send-JsonResponse $response @{ Error = $_.ToString() } 500
-                Write-Host $_.ToString() -ForegroundColor Red
-            }
-            finally {
-                $reader.Dispose()
-            }
+        finally {
+            $context.Response.Close()
         }
-        elseif ($request.HttpMethod -eq 'GET' -and $request.Url.AbsolutePath -eq '/') {
-            $bytes = [System.Text.Encoding]::UTF8.GetBytes($html)
-            $response.ContentType = "text/html; charset=utf-8"
-            $response.ContentLength64 = $bytes.Length
-            $response.Headers['Cache-Control'] = 'private, max-age=3600'
-            $response.StatusCode = 200
-            $response.OutputStream.Write($bytes, 0, $bytes.Length)
-            $response.Close($bytes, $true)
-            continue
-        }
-        elseif ($request.HttpMethod -eq 'POST' -and $request.Url.AbsolutePath -eq '/') {
-            $reader = New-Object IO.StreamReader $request.InputStream, $request.ContentEncoding
-            $command = $reader.ReadToEnd()
-            $reader.Close()
-            try {
-                $ps = [PowerShell]::Create($runspace)
-                $ps.AddScript($command, $false) | Out-Null
-                $invocation = $ps.BeginInvoke()
-
-                while (-not $invocation.IsCompleted) {
-                    Start-Sleep -Milliseconds 50
-                }
-                $result = $ps.EndInvoke($invocation)
-
-                # Collect output, errors, and info messages
-                $output = ($result | Out-String)
-                $data = @{
-                    Output      = $output
-                    Error       = @($ps.Streams.Error | ForEach-Object ToString)
-                    Warning     = @($ps.Streams.Warning | ForEach-Object Message)
-                    Verbose     = @($ps.Streams.Verbose | ForEach-Object Message)
-                    Debug       = @($ps.Streams.Debug | ForEach-Object Message)
-                    Information = @($ps.Streams.Information | ForEach-Object MessageData)
-                    Progress    = @($ps.Streams.Progress)
-                    State       = $ps.InvocationStateInfo.State.ToString()
-                }
-                if ($data.Error.Count -gt 0) {
-                    Write-Host "Error in command: $command" -ForegroundColor Red
-                    Write-Host $errMsgs -ForegroundColor Red
-                }
-                if ($data.Output.Length -gt 0) {
-                    Write-Host "Output from command $command" -ForegroundColor Green
-                }
-                Send-JsonResponse $response $data
-            }
-            catch {
-                $err = $_ | Out-String
-                Send-JsonResponse $response @{ error = $err } 500
-            }
-            finally {
-                if ($ps.InvocationStateInfo.State -eq 'Running') {
-                    $ps.Stop()
-                }
-                $ps.Dispose()
-            }
-        }
-        else {
-            $response.StatusCode = 405
-        }
-        $response.OutputStream.Close()
     }
 }
 finally {
     $listener.Close()
-    $runspace.Close()
+    if ($runspace) {
+        $runspace.Dispose()
+    }
     Write-Host 'Listener closed.'
 }
