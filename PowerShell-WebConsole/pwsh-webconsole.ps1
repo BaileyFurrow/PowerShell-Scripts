@@ -81,22 +81,23 @@ $authMode = $PSCmdlet.ParameterSetName
 $realm = 'PowerShell Web Console'
 
 function Get-ConsolePasswordHash {
-    param([string] $Password, [byte[]] $Salt)
-
-    return ,([System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
-        $Password,
-        $Salt,
-        600000,
-        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
-        32
-    ))
+    param([securestring] $Password, [byte[]] $Salt)
+    $plaintext = $Password | ConvertFrom-SecureString -AsPlainText
+    return , ([System.Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2(
+            $plaintext,
+            $Salt,
+            600000,
+            [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+            32
+        ))
 }
 
 function Test-BasicCredential {
     param([System.Net.HttpListenerBasicIdentity] $Identity)
 
     if (-not $Identity) { return $false }
-    $hash = Get-ConsolePasswordHash -Password $Identity.Password -Salt $salt
+    $ssPassword = ConvertTo-SecureString -String $Identity.Password -AsPlainText -Force
+    $hash = Get-ConsolePasswordHash -Password $ssPassword -Salt $salt
     $matchesPassword = [System.Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
         $hash, $pwdHash
     )
@@ -284,8 +285,9 @@ switch ($authMode) {
     'BasicAuth' {
         $scheme = [System.Net.AuthenticationSchemes]::Basic
         $basicUsername = $Credential.UserName
+        $ssPassword = ConvertTo-SecureString -String $Credential.GetNetworkCredential().Password -AsPlainText -Force
         $salt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-        $pwdHash = Get-ConsolePasswordHash -Password $Credential.GetNetworkCredential().Password -Salt $salt
+        $pwdHash = Get-ConsolePasswordHash -Password $ssPassword -Salt $salt
         $Credential = $null
     }
     'WinAuth' {

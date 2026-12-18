@@ -114,6 +114,7 @@
         border-radius: 4px;
         padding: 0.5em 1em;
         margin-left: 0.5em;
+        cursor: pointer;
       }
       #saveOutput {
         margin-top: 1em;
@@ -327,7 +328,7 @@
               placeholder="Enter PowerShell command."
             ></textarea>
           </div>
-          <button id="run">Run</button>
+          <button id="run" tabindex="-1">Run</button>
         </div>
       </div>
       <button id="saveOutput">💾 Save Output</button>
@@ -383,7 +384,14 @@
       const transcriptionLimit = 500;
       const historyLimit = 1000;
       const settingsKey = "pwshConsoleSettings";
-      const streams = ["Error", "Warning", "Verbose", "Debug", "Information", "Progress"];
+      const streams = [
+        "Error",
+        "Warning",
+        "Verbose",
+        "Debug",
+        "Information",
+        "Progress",
+      ];
 
       /* Console elements */
       const containerBox = document.getElementById("container");
@@ -429,9 +437,11 @@
       }
 
       function editorMatches(value, cursor) {
-        return cmdBox.value === value &&
+        return (
+          cmdBox.value === value &&
           cmdBox.selectionStart === cursor &&
-          cmdBox.selectionEnd === cursor;
+          cmdBox.selectionEnd === cursor
+        );
       }
 
       async function completeCommand(reverse = false) {
@@ -450,7 +460,8 @@
               JSON.stringify({ Command: source, CursorPosition: cursor }),
               "application/json",
             );
-            if (!editorMatches(source, cursor) || !result.Matches.length) return;
+            if (!editorMatches(source, cursor) || !result.Matches.length)
+              return;
 
             const start = result.ReplacementIndex;
             completion = {
